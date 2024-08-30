@@ -1,140 +1,165 @@
 package com.team3.board;
 
-import org.hibernate.query.Page;
+import com.team3.post.service.PostService;
+import jakarta.servlet.http.HttpSession;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 
+import java.net.URI;
 import java.util.List;
-import java.util.NoSuchElementException;
 
 @Controller
-@RequestMapping("api/board")
+@RequestMapping("/board")
 public class BoardController {
 
     private final BoardService boardService;
+    private final PostService postService; // PostService 추가
+    private final BoardUtils boardUtils;
 
     @Autowired
-    public BoardController(BoardService boardService) {
-
+    public BoardController(BoardService boardService, PostService postService, BoardUtils boardUtils) {
         this.boardService = boardService;
+        this.postService = postService; // PostService 초기화
+        this.boardUtils = boardUtils;
     }
 
-
-    //TODO : GET -> 목록
-    // 모든 게시판 조회 후 목록 페이지로 이동
+    /*
+    GET -> 목록 : 모든 게시판 조회 후 목록 페이지로 이동
     @GetMapping("")
     public String getAllBoards(Model model) {
         List<BoardEntity> boards = boardService.getAllBoards();
         model.addAttribute("boards", boards);
         return "board/listBoards";  // listBoards.html로 이동
     }
+    */
 
-    //TODO : GET {id} -> 조회
-    // ID로 게시판 조회(수정, 삭제 기능) 후 상세 페이지로 이동
+    @GetMapping("")
+    public String getAllBoards(Model model,
+                               @RequestParam(value = "page", defaultValue = "0") int page,
+                               @RequestParam(value = "size", defaultValue = "9") int size,
+                               @RequestParam(value = "sortField", defaultValue = "createdAt") String sortField,
+                               @RequestParam(value = "sortDir", defaultValue = "desc") String sortDir,
+                               @RequestParam(value = "keyword", required = false) String keyword) {
+        Page<BoardEntity> boards = boardService.getBoards(page, size, sortField, sortDir, keyword);
+        model.addAttribute("boards", boards.getContent());
+        model.addAttribute("currentPage", page);
+        model.addAttribute("totalPages", boards.getTotalPages());
+        model.addAttribute("sortField", sortField);
+        model.addAttribute("sortDir", sortDir);
+        model.addAttribute("keyword", keyword); // 검색 키워드를 모델에 추가
+        return "board/listBoards";
+    }
+
+    // GET {id} -> 조회 : ID로 게시판 조회 후 상세 페이지로 이동
     @GetMapping("/{id}")
     public String getBoard(@PathVariable("id") Integer id, Model model) {
-        try {
-            BoardEntity board = boardService.getBoard(id);
-            model.addAttribute("board", board);
-            return "board/viewBoardEntity";  // viewBoardEntity.html로 이동
-        } catch (NoSuchElementException e) {
-            return "error/404";  // 게시글이 없을 때 404 페이지로 이동
-        } catch (IllegalStateException e) {
-            return "error/410";  // 게시글이 삭제되었을 때 410 페이지로 이동
-        }
+        BoardEntity board = boardService.getBoard(id);
+        model.addAttribute("board", board);
+        return "board/viewBoardEntity";  // viewBoardEntity.html로 이동
     }
 
-
-
-//    //TODO : GET {id} -> 조회
-//    // ID로 게시판 조회 후 게시글 상세페이지로 이동
-//    @GetMapping("/{id}/posts")
-//    public String getPostsByBoard(@PathVariable("id") Integer id, Model model) {
-//        try {
-//            BoardEntity board = boardService.getBoard(id);
-//            List<PostEntity> posts = board.getPosts(); // 게시판에 속한 게시글들 조회
-//            model.addAttribute("board", board);
-//            model.addAttribute("posts", posts);
-//            return "board/listPosts";  // 게시글 목록 페이지로 이동
-//        } catch (NoSuchElementException e) {
-//            return "error/404";  // 게시판이 없을 때 404 페이지로 이동
-//        }
-//    }
-
-
-
-    //TODO : GET create -> 작성
-    //Create form 페이지로 이동
+    // GET create -> 작성 : Create form 페이지로 이동
     @GetMapping("/create")
-    public String showCreateBoardForm() {
+    public String showCreateBoardForm(HttpSession session, Model model) {
 
-        return "board/createBoardEntity";  // createTestEntity.html로 이동
+        Integer userId = boardUtils.checkUserSession(session);
+        // 만약 userId가 null이면 로그인 페이지로 리다이렉트
+        if (userId == null) {
+            return "redirect:/login";
+        }
+
+        model.addAttribute("userId", userId);
+        return "board/createBoardEntity"; // createBoardEntity.html로 이동
     }
 
-    //TODO : POST create -> 작성(DB 저장)
-    //Create 작성(DB저장)
     @PostMapping("/create")
-    public String createEntity(@RequestParam("title") String title,
-                                   @RequestParam("content") String content,
-                                   @RequestParam("user_id") String input_user_id,
-                                   Model model) {
+    public ResponseEntity<String> createEntity(@RequestBody CreateBoardDto createBoardDto, HttpSession session) {
 
-        try {
-            int user_id = Integer.parseInt(input_user_id);
-            CreateBoardDto createBoardDto = new CreateBoardDto(title, content, user_id);
-            boardService.addBoard(createBoardDto);
-//            return "redirect:/";  // 저장 후 메인 페이지로 리다이렉트
-            return "redirect:/api/board";  // 저장 후 게시글 목록 페이지로 리다이렉트
-        } catch (NumberFormatException e) {
-            model.addAttribute("error", "Invalid User ID format.");
-            return "board/createBoardEntity";  // 에러 시 작성 페이지로 다시 이동
-
+        Integer sessionUserId = boardUtils.checkUserSession(session);
+        // userId가 null인지 체크하고, null일 경우 로그인
+        if (sessionUserId == null) {
+            return boardUtils.buildRedirectLogin(sessionUserId);
         }
+
+        createBoardDto.setUserId(sessionUserId);
+        boardService.addBoard(createBoardDto);
+        return ResponseEntity.status(HttpStatus.CREATED).body("redirect:/board");
     }
 
-    //TODO : GET edit/{id} -> 수정
-    // 게시판 수정 폼으로 이동
+    // GET edit/{id} -> 수정 : 게시판 수정 폼으로 이동
     @GetMapping("/edit/{id}")
-    public String showEditBoardForm(@PathVariable("id") Integer id, Model model) {
-        try {
-            BoardEntity board = boardService.getBoard(id);
-            model.addAttribute("board", board);
-            return "board/editBoardEntity";  // editBoardEntity.html로 이동
-        } catch (NoSuchElementException e) {
-            return "error/404";  // 게시글이 없을 때 404 페이지로 이동
+    public String showEditBoardForm(@PathVariable("id") Integer id, Model model, HttpSession session) {
+
+        Integer sessionUserId = boardUtils.checkUserSession(session);
+        // userId가 null인지 체크하고, null일 경우 로그인
+        if (sessionUserId == null) {
+            return "redirect:/login";
         }
+
+        BoardEntity board = boardService.getBoard(id);
+        model.addAttribute("board", board);
+        return "board/editBoardEntity";
     }
 
-    //TODO : POST edit/{id} -> 수정(DB저장)
-    // 게시판 수정 처리 후 리다이렉트
-    @PostMapping("/edit/{id}")
-    public String updateBoard(@PathVariable("id") Integer id,
-                              @RequestParam("title") String title,
-                              @RequestParam("content") String content,
-                              Model model) {
+    @GetMapping("/edit/validate/{id}")
+    public ResponseEntity<String> validateEditBoardForm(@PathVariable("id") Integer id, HttpSession session) {
 
-//        System.out.println("id=" + id + "title=" +  title + "title=" +content);
-        UpdateBoardDTO updateBoardDTO = new UpdateBoardDTO(title, content);
-        try {
-            boardService.updateBoard(id, updateBoardDTO);
-            return "redirect:/api/board/" + id;  // 수정 후 해당 게시글 상세 페이지로 리다이렉트
-        } catch (NoSuchElementException e) {
-            return "error/404";  // 게시글이 없을 때 404 페이지로 이동
+        Integer sessionUserId = boardUtils.checkUserSession(session);
+        // userId가 null인지 체크하고, null일 경우 로그인
+        if (sessionUserId == null) {
+            return boardUtils.buildRedirectLogin(sessionUserId);
         }
+
+        BoardEntity board = boardService.getBoard(id);
+        Integer authorUserId = board.getUser().getId();
+
+        if (!authorUserId.equals(sessionUserId)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("유저 정보가 다릅니다.");
+        }
+
+        return ResponseEntity.status(HttpStatus.OK).body("수정페이지로 접근해도 됩니다.");
     }
 
-    //TODO : POST delete/{id} -> 삭제(DB저장)
-    // 게시판 삭제 처리 후 리다이렉트
-    @PostMapping("/delete/{id}")
-    public String deleteBoard(@PathVariable("id") Integer id) {
-        try {
-            boardService.deleteBoard(id);
-            return "redirect:/api/board";  // 삭제 후 게시글 목록 페이지로 리다이렉트
-        } catch (NoSuchElementException e) {
-            return "error/404";  // 게시글이 없을 때 404 페이지로 이동
+    @PutMapping("/edit/{id}")
+    public ResponseEntity<String> updateBoard(@PathVariable("id") Integer id,
+                                              @RequestBody UpdateBoardDTO updateBoardDTO,
+                                              HttpSession session) {
+
+        Integer sessionUserId = boardUtils.checkUserSession(session);
+        // userId가 null인지 체크하고, null일 경우 로그인
+        if (sessionUserId == null) {
+            return boardUtils.buildRedirectLogin(sessionUserId);
         }
+
+        boardService.updateBoard(id, sessionUserId, updateBoardDTO);
+        return ResponseEntity.status(HttpStatus.OK).body("redirect:/board/" + id);
+    }
+
+    // DELETE delete/{id} -> 삭제(DB저장)
+    @DeleteMapping("/delete/{id}")
+    public ResponseEntity<String> deleteBoardRest(@PathVariable("id") Integer id, HttpSession session) {
+
+        Integer sessionUserId = boardUtils.checkUserSession(session);
+        // userId가 null인지 체크하고, null일 경우 로그인
+        if (sessionUserId == null) {
+            return boardUtils.buildRedirectLogin(sessionUserId);
+        }
+
+//        BoardEntity board = boardService.getBoard(id);
+//        Integer authorUserId = board.getUser().getId();
+
+        // 먼저 게시판에 속한 게시글들을 삭제
+        postService.deletePostsByBoardId(id); // 게시글 삭제 추가
+
+        // 이후 게시판 자체를 삭제
+        boardService.deleteBoard(id, sessionUserId);
+
+        return ResponseEntity.status(HttpStatus.OK).body("Board deleted successfully.");
     }
 }

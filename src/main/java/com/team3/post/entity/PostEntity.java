@@ -1,20 +1,24 @@
 package com.team3.post.entity;
 
 import com.team3.board.BoardEntity;
+import com.team3.comment.entity.Comment;
+import com.team3.global.entity.BaseTimeEntity;
+import com.team3.user.entity.User;
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
-import lombok.Setter;
+import lombok.*;
 
 import java.sql.Timestamp;
+import java.util.ArrayList;
+import java.util.List;
 
 @Getter
 @Setter
 @Entity
+@Builder
+@AllArgsConstructor
 @NoArgsConstructor
 @Table(name = "post")
-public class PostEntity {
+public class PostEntity extends BaseTimeEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -28,29 +32,27 @@ public class PostEntity {
     private String content;
 
     @Column(name = "views", nullable = false)
-    private Integer views;
+    private Integer views = 0;
 
-    @Column(name = "user_id", nullable = false)
-    private Integer userId;
+    @ManyToOne
+    @JoinColumn(name = "user_id", nullable = false)
+    private User user;
 
-    //    @ManyToOne
-    //    @JoinColumn(name = "board_id", nullable = false)
-    //    private BoardEntity board;
-    @Column(name = "board_id", nullable = false)
-    private Integer boardId;
+    @ManyToOne
+    @JoinColumn(name = "board_id", nullable = false)
+    private BoardEntity board;
 
-    @Column(name = "created_at", nullable = false)
-    private Timestamp createdAt;
+    @OneToMany(mappedBy = "post", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
+    private List<PostPhotoEntity> postPhoto = new ArrayList<>();
 
-    @Column(name = "updated_at", nullable = true)
-    private Timestamp updatedAt;
-
+    @OneToMany(mappedBy = "post", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<Comment> comments = new ArrayList<>();
 
     //게시글 create를 위한 생성자
-    public PostEntity(String title, String content, Integer userId, Integer boardId) {
+    public PostEntity (String title, String content, User user, BoardEntity board) {
         this.title = title;
         this.content = content;
-        this.userId = userId;
-        this.boardId = boardId;
+        this.user = user;
+        this.board = board;
     }
 }
